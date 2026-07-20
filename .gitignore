@@ -1,0 +1,16 @@
+# Your exported data — never commit
+loom-export/
+*.mp4
+*.vtt
+my-loom-data.json
+*loom-data*.json
+
+# Your credentials — never commit
+loom-cookie.txt
+*cookie*.txt
+.env
+
+# Python / OS cruft
+__pycache__/
+*.pyc
+.DS_Store
