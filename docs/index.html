@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bulk Export Loom Videos &amp; Transcripts — Free &amp; Open Source</title>
+<meta name="description" content="Loom has no bulk video export. This free, open-source tool downloads your entire Loom account — every video as an MP4 plus full transcripts — in one command. Perfect for backing up or migrating off Loom.">
+<link rel="canonical" href="https://camupton.github.io/loom-bulk-export/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Bulk Export Loom Videos &amp; Transcripts — Free &amp; Open Source">
+<meta property="og:description" content="Download your entire Loom account — every video as an MP4 plus full transcripts — in one command. Free and open source.">
+<meta property="og:url" content="https://camupton.github.io/loom-bulk-export/">
+<meta name="twitter:card" content="summary">
+<meta name="robots" content="index,follow">
+<style>
+  :root{
+    --bg:#ffffff;--fg:#15171a;--muted:#5b6270;--line:#e6e8ec;--card:#f7f8fa;
+    --accent:#6a4cff;--accent-fg:#ffffff;--code-bg:#0f1117;--code-fg:#e7e9ee;
+    --maxw:760px;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{--bg:#0c0e12;--fg:#eceef2;--muted:#9aa2b1;--line:#22262e;--card:#141821;--code-bg:#080a0e;--code-fg:#e7e9ee;}
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 20px}
+  header{padding:72px 0 40px;text-align:center}
+  .badge{display:inline-block;font-size:13px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:5px 12px;margin-bottom:22px}
+  h1{font-size:clamp(30px,6vw,46px);line-height:1.1;margin:0 0 16px;letter-spacing:-.02em}
+  .sub{font-size:19px;color:var(--muted);max-width:600px;margin:0 auto 30px}
+  .cta{display:inline-flex;gap:10px;align-items:center;background:var(--accent);color:var(--accent-fg);text-decoration:none;font-weight:600;padding:13px 22px;border-radius:10px;transition:transform .06s ease}
+  .cta:hover{transform:translateY(-1px)}
+  .cta.secondary{background:transparent;color:var(--fg);border:1px solid var(--line)}
+  .ctarow{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+  section{padding:34px 0;border-top:1px solid var(--line)}
+  h2{font-size:26px;letter-spacing:-.01em;margin:0 0 18px}
+  h3{font-size:17px;margin:26px 0 8px}
+  p{color:var(--fg)}
+  .lead{color:var(--muted)}
+  ul{padding-left:0;list-style:none;margin:0}
+  .feat li{padding:14px 0;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+  .feat li:last-child{border-bottom:0}
+  .feat .ico{font-size:20px;line-height:1.4}
+  .feat b{display:block}
+  .feat span{color:var(--muted)}
+  ol.steps{counter-reset:s;padding:0;list-style:none}
+  ol.steps li{counter-increment:s;position:relative;padding:0 0 22px 44px;margin:0}
+  ol.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-fg);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  ol.steps li:not(:last-child)::after{content:"";position:absolute;left:13px;top:30px;bottom:0;width:2px;background:var(--line)}
+  pre{background:var(--code-bg);color:var(--code-fg);padding:16px 18px;border-radius:10px;overflow-x:auto;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:12px 0}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  p code,li code{background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:.9em}
+  .note{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;padding:14px 16px;color:var(--muted);font-size:14.5px}
+  details{border-bottom:1px solid var(--line);padding:14px 0}
+  summary{cursor:pointer;font-weight:600;list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary::before{content:"+ ";color:var(--accent);font-weight:700}
+  details[open] summary::before{content:"– "}
+  details p{color:var(--muted);margin:10px 0 0}
+  footer{padding:40px 0 60px;text-align:center;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <span class="badge">Free · Open source · MIT</span>
+    <h1>Bulk export your entire Loom account</h1>
+    <p class="sub">Loom has no bulk video export. This free tool downloads <b>every video as an MP4</b> — plus <b>full transcripts</b> — in a single command. Ideal for backing up or migrating off Loom.</p>
+    <div class="ctarow">
+      <a class="cta" href="https://github.com/camupton/loom-bulk-export">★ Get it on GitHub</a>
+      <a class="cta secondary" href="#how">How it works</a>
+    </div>
+  </header>
+
+  <section>
+    <h2>Why this exists</h2>
+    <p class="lead">Loom lets you request a JSON export of your account <em>metadata</em>, but there's no built-in way to bulk-download the actual videos or their transcripts. If you're closing an account, leaving Loom, or you just want a local archive, you'd otherwise be downloading videos one at a time, by hand, forever. This tool does the whole library at once.</p>
+  </section>
+
+  <section>
+    <h2>What you get</h2>
+    <ul class="feat">
+      <li><span class="ico">🎞️</span><div><b>Every video as a real MP4</b><span>Loom streams video and audio separately (HLS/DASH). This tool fetches both and muxes them into a standard, playable .mp4.</span></div></li>
+      <li><span class="ico">📝</span><div><b>Full transcripts — no login needed</b><span>Plain-text and timestamped .vtt for every video, straight from Loom's caption data.</span></div></li>
+      <li><span class="ico">📁</span><div><b>Whole account or a hand-picked list</b><span>Point it at your Loom data export to grab everything, or just paste some share links.</span></div></li>
+      <li><span class="ico">🐍</span><div><b>No dependencies, one file</b><span>Pure Python standard library plus ffmpeg. Nothing to install with pip. Re-run to resume — it skips what's done.</span></div></li>
+    </ul>
+  </section>
+
+  <section id="how">
+    <h2>How to use it</h2>
+    <ol class="steps">
+      <li>
+        <h3 style="margin-top:2px">Install</h3>
+        <p class="lead">You need Python 3.8+ and ffmpeg (<code>brew install ffmpeg</code> on Mac). Then:</p>
+        <pre>git clone https://github.com/camupton/loom-bulk-export.git
+cd loom-bulk-export</pre>
+      </li>
+      <li>
+        <h3 style="margin-top:2px">Export transcripts — no login</h3>
+        <pre>python3 loom_export.py --data my-loom-data.json --what transcripts</pre>
+      </li>
+      <li>
+        <h3 style="margin-top:2px">Export videos — paste your Loom cookie</h3>
+        <p class="lead">Video download proves you're logged in via your browser's Loom session cookie. The <a href="https://github.com/camupton/loom-bulk-export#getting-your-loom-cookie-for-video-download-only">README has step-by-step screenshots</a>.</p>
+        <pre>export LOOM_COOKIE='paste-your-cookie-here'
+python3 loom_export.py --data my-loom-data.json --what videos</pre>
+        <p class="note">Your cookie is a live login — treat it like a password, and log out of Loom when you're done. The tool only ever sends it to loom.com.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>FAQ</h2>
+    <details><summary>Does Loom have a bulk export?</summary><p>No. Loom offers a metadata/data export (a JSON file listing your videos), but there's no way to bulk-download the actual video files or transcripts. That's the gap this tool fills.</p></details>
+    <details><summary>Is it free?</summary><p>Yes — completely free and open source under the MIT license. No account, no signup, no limits.</p></details>
+    <details><summary>Can it download other people's Loom videos?</summary><p>No. It only accesses videos your own logged-in session can already see. It's a personal data-portability tool — please respect Loom's Terms of Service.</p></details>
+    <details><summary>Do I need the cookie for transcripts?</summary><p>No. Transcripts come from Loom's public caption endpoint and need no login. Only downloading the MP4 videos requires your session cookie.</p></details>
+    <details><summary>What about large libraries?</summary><p>It handles hundreds of videos. Each is fetched and muxed one at a time, and re-running skips anything already downloaded, so you can stop and resume safely.</p></details>
+  </section>
+
+  <footer>
+    <p>Free &amp; open source · <a href="https://github.com/camupton/loom-bulk-export">github.com/camupton/loom-bulk-export</a><br>Built by Cameron Upton · MIT licensed · Not affiliated with Loom.</p>
+  </footer>
+
+</div>
+
+<script type="application/ld+json">
+{
+  "@context":"https://schema.org",
+  "@type":"FAQPage",
+  "mainEntity":[
+    {"@type":"Question","name":"Does Loom have a bulk export?","acceptedAnswer":{"@type":"Answer","text":"No. Loom offers a metadata/data export listing your videos, but there is no way to bulk-download the actual video files or transcripts. This free tool fills that gap."}},
+    {"@type":"Question","name":"Is the Loom bulk exporter free?","acceptedAnswer":{"@type":"Answer","text":"Yes. It is completely free and open source under the MIT license, with no account, signup, or limits."}},
+    {"@type":"Question","name":"Can it download other people's Loom videos?","acceptedAnswer":{"@type":"Answer","text":"No. It only accesses videos your own logged-in session can already see. It is a personal data-portability tool and you should respect Loom's Terms of Service."}},
+    {"@type":"Question","name":"Do I need a cookie to export Loom transcripts?","acceptedAnswer":{"@type":"Answer","text":"No. Transcripts come from Loom's public caption endpoint and require no login. Only downloading MP4 videos requires your session cookie."}}
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context":"https://schema.org",
+  "@type":"SoftwareApplication",
+  "name":"loom-bulk-export",
+  "applicationCategory":"UtilitiesApplication",
+  "operatingSystem":"macOS, Linux, Windows",
+  "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},
+  "description":"Bulk-export an entire Loom account — every video as an MP4 plus full transcripts — in one command. Free and open source.",
+  "url":"https://github.com/camupton/loom-bulk-export"
+}
+</script>
+</body>
+</html>
