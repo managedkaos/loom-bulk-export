@@ -96,6 +96,8 @@ python3 loom_export.py --ids-file my-links.txt
 | `--layout by-type\|by-video` | Folder structure (default `by-type`; see [Output layout](#output-layout)) |
 | `--out DIR` | Output directory (default `./loom-export`) |
 | `--limit N` | Only the first N videos (good for a test run) |
+| `--skip-ids ID,ID,...` | Leave out these videos (IDs or share links). They're listed in `manifest.csv` as skipped |
+| `--max-length MINUTES` | Leave out videos longer than MINUTES. Needs `--data`, which is where the lengths come from |
 | `--cookie-file PATH` | Read the cookie from a file instead of the env var |
 | `--get-cookies-from-browser` | Read your Loom login straight from Firefox (see [below](#easiest-read-it-from-firefox)) |
 | `--cookie VALUE` | Pass the cookie directly (it will end up in your shell history; prefer `--cookie-file`) |

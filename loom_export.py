@@ -109,6 +109,16 @@ def parse_id(s):
     return m.group(1) if m else s.strip()
 
 
+def video_length(entry):
+    """Playable length in seconds from a data-export entry, or None if unknown."""
+    for k in ("playable_duration", "source_duration"):
+        try:
+            return float((entry or {})[k])
+        except (KeyError, TypeError, ValueError):
+            pass
+    return None
+
+
 def videos_from_ids(items):
     out = []
     for x in items:
@@ -339,6 +349,9 @@ def main():
     ck.add_argument("--get-cookies-from-browser", action="store_true",
                     help="Read your Loom login from Firefox (log in at loom.com in Firefox first)")
     ap.add_argument("--limit", type=int, help="Only process the first N videos (for testing)")
+    ap.add_argument("--skip-ids", help="Comma-separated video IDs or share URLs to leave out")
+    ap.add_argument("--max-length", type=float, metavar="MINUTES",
+                    help="Leave out videos longer than MINUTES (uses lengths from --data)")
     ap.add_argument("--layout", choices=["by-type", "by-video"], default="by-type",
                     help="by-type (default): OUT/mp4, OUT/transcripts, OUT/vtt. "
                          "by-video: one folder per video, OUT/<name>_<id>/, holding its .mp4, "
@@ -351,10 +364,29 @@ def main():
         vids = videos_from_ids(args.ids.split(","))
     else:
         vids = videos_from_ids([l for l in open(os.path.expanduser(args.ids_file)) if l.strip()])
+    skipped = []                                        # (vid, name, reason)
+    if args.skip_ids or args.max_length is not None:
+        skip = {parse_id(x) for x in (args.skip_ids or "").split(",") if x.strip()}
+        keep, unknown = [], 0
+        for vid, name, entry in vids:
+            length = video_length(entry)
+            if vid in skip:
+                skipped.append((vid, name, "skipped: --skip-ids"))
+            elif args.max_length is not None and length and length > args.max_length * 60:
+                skipped.append((vid, name, f"skipped: {fmt_t(length)} > --max-length {args.max_length:g}m"))
+            else:
+                keep.append((vid, name, entry))
+                unknown += args.max_length is not None and not length
+        vids = keep
+        for vid, name, why in skipped:
+            print(f"{why}: {name[:60]}  ({vid})", flush=True)
+        if unknown:
+            print(f"Note: --max-length can't check {unknown} video(s) with no length "
+                  "(only --data provides lengths); they will be downloaded.", flush=True)
     if args.limit:
         vids = vids[: args.limit]
     if not vids:
-        sys.exit("No videos found in the given source.")
+        sys.exit("No videos left to process.")
 
     out = os.path.expanduser(args.out)
     by_video = args.layout == "by-video"
@@ -379,7 +411,7 @@ def main():
 
     print(f"{len(vids)} videos -> {out}  (transcripts={do_tx}, videos={do_vid}, layout={args.layout})",
           flush=True)
-    rows = []
+    rows = [[vid, f"https://www.loom.com/share/{vid}", name, why, why, ""] for vid, name, why in skipped]
     t_all = time.time()
     for i, (vid, name, entry) in enumerate(vids, 1):
         t_vid = time.time()
