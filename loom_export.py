@@ -15,10 +15,70 @@ Respect Loom's Terms of Service. See README.md.
 
 Requires: Python 3.8+ (standard library only) and ffmpeg on your PATH.
 """
-import argparse, os, sys, json, csv, re, subprocess, tempfile, shutil
-import urllib.request, urllib.error
+import argparse, os, sys, json, csv, re, subprocess, tempfile, shutil, time
+import urllib.request, urllib.error, unicodedata
 
 GQL = "https://www.loom.com/graphql"
+TTY = sys.stdout.isatty()
+
+
+# ---------- progress output ----------
+def log(msg):
+    """Print a status line (clears any in-place progress bar first)."""
+    if TTY:
+        sys.stdout.write("\r\033[K")
+    print(msg, flush=True)
+
+
+def fmt_t(sec):
+    sec = int(round(max(sec, 0)))
+    h, r = divmod(sec, 3600)
+    m, s = divmod(r, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+
+
+class Progress:
+    """Renders ffmpeg -progress output. In-place on a terminal, periodic lines otherwise."""
+    def __init__(self, total_sec):
+        self.total = total_sec
+        self.start = time.time()
+        self.last = 0.0
+        self.interval = 0.5 if TTY else 15.0
+
+    def update(self, p, final=False):
+        now = time.time()
+        if not final and now - self.last < self.interval:
+            return
+        self.last = now
+        us = p.get("out_time_us") or p.get("out_time_ms") or "0"   # both are microseconds
+        try:
+            pos = max(int(us), 0) / 1e6
+        except ValueError:
+            pos = 0.0
+        try:
+            size = int(p.get("total_size", 0)) / 1e6
+        except ValueError:
+            size = 0.0
+        speed = p.get("speed", "").strip() or "?"
+        el = now - self.start
+        if self.total:
+            pct = min(pos / self.total, 1.0)
+            bar = "#" * int(pct * 20)
+            eta = fmt_t(el / pct - el) if pct > 0.01 else "--:--"
+            line = (f"    [{bar:<20}] {pct*100:5.1f}%  {fmt_t(pos)}/{fmt_t(self.total)}"
+                    f"  {size:7.1f}MB  {speed:>6}  ETA {eta}")
+        else:
+            line = f"    {fmt_t(pos)} muxed  {size:7.1f}MB  {speed:>6}  elapsed {fmt_t(el)}"
+        if TTY:
+            sys.stdout.write("\r\033[K" + line)
+            sys.stdout.flush()
+        else:
+            print(line, flush=True)
+
+    def done(self):
+        if TTY:
+            sys.stdout.write("\r\033[K")
+            sys.stdout.flush()
 
 
 # ---------- http helpers ----------
@@ -38,10 +98,10 @@ def gql(query, cookie=None):
 
 # ---------- enumerate videos ----------
 def videos_from_data(path):
-    """Read Loom's account data-export JSON (Settings -> export). Returns [(id, name)]."""
+    """Read Loom's account data-export JSON (Settings -> export). Returns [(id, name, entry)]."""
     d = json.load(open(os.path.expanduser(path)))
     vids = d.get("videos") or d.get("data", {}).get("videos") or []
-    return [(v["id"], v.get("name") or v["id"]) for v in vids if v.get("id")]
+    return [(v["id"], v.get("name") or v["id"], v) for v in vids if v.get("id")]
 
 
 def parse_id(s):
@@ -54,7 +114,7 @@ def videos_from_ids(items):
     for x in items:
         vid = parse_id(x)
         if vid:
-            out.append((vid, vid))
+            out.append((vid, vid, None))
     return out
 
 
@@ -94,10 +154,12 @@ def _localize(baseurl, name, qs, cookie, tmp, fn):
            for s in body.splitlines()]
     p = os.path.join(tmp, fn)
     open(p, "w").write("\n".join(out))
-    return p
+    duration = sum(float(x) for x in re.findall(r"#EXTINF:([\d.]+)", body))
+    return p, duration
 
 
 def download_video(vid, outfile, cookie, ffmpeg):
+    log("  video: resolving stream...")
     murl = raw_cdn_url(vid, cookie)
     if not murl:
         return "no access (check your cookie, or the video may be deleted)"
@@ -120,9 +182,13 @@ def download_video(vid, outfile, cookie, ffmpeg):
         return "no video renditions found"
     vuri = sorted(variants)[-1][1]                    # highest bitrate
 
+    log(f"  video: fetching playlists ({len(variants)} renditions, using {sorted(variants)[-1][0] // 1000} kbps)")
+    # Write to <name>.mp4.part and rename only on success, so an interrupted or failed
+    # run never leaves a truncated .mp4 that a later run would mistake for finished.
+    part = outfile + ".part"
     tmp = tempfile.mkdtemp(prefix="loom_")
     try:
-        _localize(hls, vuri, qs, cookie, tmp, "video.m3u8")
+        _, duration = _localize(hls, vuri, qs, cookie, tmp, "video.m3u8")
         m = ["#EXTM3U", "#EXT-X-VERSION:3"]
         if audio:
             _localize(hls, audio, qs, cookie, tmp, "audio.m3u8")
@@ -132,19 +198,55 @@ def download_video(vid, outfile, cookie, ffmpeg):
             m += ["#EXT-X-STREAM-INF:BANDWIDTH=1", "video.m3u8"]
         mp = os.path.join(tmp, "master.m3u8")
         open(mp, "w").write("\n".join(m) + "\n")
-        cmd = [ffmpeg, "-y", "-protocol_whitelist", "file,https,tls,tcp,crypto",
-               "-allowed_extensions", "ALL", "-i", mp, "-c", "copy", "-movflags", "+faststart", outfile]
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0 or not os.path.exists(outfile):
-            return "ffmpeg error: " + ((r.stderr.strip().splitlines() or ["?"])[-1][:120])
+        cmd = [ffmpeg, "-y", "-nostats", "-progress", "pipe:1",
+               "-protocol_whitelist", "file,https,tls,tcp,crypto",
+               "-allowed_extensions", "ALL", "-i", mp, "-c", "copy", "-movflags", "+faststart",
+               "-f", "mp4", part]
+        log(f"  video: downloading {fmt_t(duration) if duration else 'unknown length'} with ffmpeg...")
+        errpath = os.path.join(tmp, "ffmpeg.log")
+        prog, state = Progress(duration), {}
+        with open(errpath, "w") as errf:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, text=True)
+            try:
+                for line in proc.stdout:               # key=value lines; each block ends with progress=...
+                    k, _, v = line.strip().partition("=")
+                    state[k] = v
+                    if k == "progress":
+                        prog.update(state, final=(v == "end"))
+                proc.wait()
+            except BaseException:
+                proc.kill()
+                proc.wait()
+                raise
+            finally:
+                prog.done()
+        if proc.returncode != 0 or not os.path.exists(part):
+            err = open(errpath, errors="replace").read().strip().splitlines() or ["?"]
+            return "ffmpeg error: " + err[-1][:120]
+        os.replace(part, outfile)                      # atomic on the same filesystem
         return "ok %.1fMB" % (os.path.getsize(outfile) / 1e6)
     finally:
+        if os.path.exists(part):
+            try:
+                os.remove(part)                        # failed/interrupted: discard the partial file
+            except OSError:
+                pass
         shutil.rmtree(tmp, ignore_errors=True)
 
 
 # ---------- driver ----------
 def safe(n):
-    return re.sub(r"[^\w\- ]", "", n).strip()[:80] or "video"
+    """Filesystem-safe name: ASCII letters, digits, '-' and '_' only.
+
+    Accents are folded (cafe from café), apostrophes dropped (Lets from Let's), and every
+    other run of spaces/punctuation becomes one '_'. Deterministic, so reruns find and
+    skip files they already wrote.
+    """
+    n = unicodedata.normalize("NFKD", n).encode("ascii", "ignore").decode()
+    n = re.sub(r"['\u2019`]", "", n)
+    n = re.sub(r"[^A-Za-z0-9-]+", "_", n)
+    n = re.sub(r"_*-_*", "-", n)                      # "a - b" -> "a-b", not "a_-_b"
+    return n[:80].strip("_-") or "video"
 
 
 def get_cookie(args):
@@ -167,6 +269,10 @@ def main():
     ap.add_argument("--cookie", help="Loom cookie header value (or set LOOM_COOKIE env)")
     ap.add_argument("--cookie-file", help="File containing the cookie header value")
     ap.add_argument("--limit", type=int, help="Only process the first N videos (for testing)")
+    ap.add_argument("--layout", choices=["by-type", "by-video"], default="by-type",
+                    help="by-type (default): OUT/mp4, OUT/transcripts, OUT/vtt. "
+                         "by-video: one folder per video, OUT/<name>_<id>/, holding its .mp4, "
+                         ".txt, .vtt and metadata.json")
     args = ap.parse_args()
 
     if args.data:
@@ -181,9 +287,12 @@ def main():
         sys.exit("No videos found in the given source.")
 
     out = os.path.expanduser(args.out)
-    tdir, vdir, mdir = (os.path.join(out, d) for d in ("transcripts", "vtt", "mp4"))
-    for d in (out, tdir, vdir, mdir):
-        os.makedirs(d, exist_ok=True)
+    by_video = args.layout == "by-video"
+    os.makedirs(out, exist_ok=True)
+    if not by_video:
+        tdir, vdir, mdir = (os.path.join(out, d) for d in ("transcripts", "vtt", "mp4"))
+        for d in (tdir, vdir, mdir):
+            os.makedirs(d, exist_ok=True)
 
     do_tx = args.what in ("all", "transcripts")
     do_vid = args.what in ("all", "videos")
@@ -197,17 +306,30 @@ def main():
         if not ffmpeg:
             sys.exit("ffmpeg not found on PATH. Install it (see README) or use --what transcripts.")
 
-    print(f"{len(vids)} videos -> {out}  (transcripts={do_tx}, videos={do_vid})", flush=True)
+    print(f"{len(vids)} videos -> {out}  (transcripts={do_tx}, videos={do_vid}, layout={args.layout})",
+          flush=True)
     rows = []
-    for i, (vid, name) in enumerate(vids, 1):
-        fn = f"{safe(name)}__{vid[:8]}"
+    t_all = time.time()
+    for i, (vid, name, entry) in enumerate(vids, 1):
+        t_vid = time.time()
+        log(f"[{i}/{len(vids)}] {name[:70]}  ({vid})")
+        fn = f"{safe(name)}_{vid[:8]}"
         share = f"https://www.loom.com/share/{vid}"
+        if by_video:
+            tdir = vdir = mdir = os.path.join(out, fn)
+            os.makedirs(tdir, exist_ok=True)
+            meta = {"id": vid, "name": name, "share_url": share}
+            if entry:
+                meta["loom_export"] = entry             # full record from the data-export JSON
+            with open(os.path.join(tdir, "metadata.json"), "w") as f:
+                json.dump(meta, f, indent=2, ensure_ascii=False)
         tx_status = vid_status = ""
         if do_tx:
             tp = os.path.join(tdir, fn + ".txt")
             if os.path.exists(tp):
                 tx_status = "skip"
             else:
+                log("  transcript: fetching...")
                 try:
                     curl = transcript_captions_url(vid, cookie)
                     if curl:
@@ -228,12 +350,13 @@ def main():
                     vid_status = download_video(vid, vp, cookie, ffmpeg)
                 except Exception as e:
                     vid_status = "err:" + str(e)[:60]
-        rows.append([vid, share, name, tx_status, vid_status])
-        print(f"[{i}/{len(vids)}] tx={tx_status or '-'} vid={vid_status or '-'}  {name[:60]}", flush=True)
+        rows.append([vid, share, name, tx_status, vid_status, fn if by_video else ""])
+        log(f"  => tx={tx_status or '-'} vid={vid_status or '-'}  ({fmt_t(time.time() - t_vid)}, "
+            f"total {fmt_t(time.time() - t_all)})")
 
     with open(os.path.join(out, "manifest.csv"), "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["id", "share_url", "name", "transcript", "video"])
+        w.writerow(["id", "share_url", "name", "transcript", "video", "folder"])
         w.writerows(rows)
     print(f"Done. Manifest: {os.path.join(out, 'manifest.csv')}", flush=True)
 
