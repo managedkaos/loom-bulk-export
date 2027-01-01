@@ -16,7 +16,7 @@ Respect Loom's Terms of Service. See README.md.
 Requires: Python 3.8+ (standard library only) and ffmpeg on your PATH.
 """
 import argparse, os, sys, json, csv, re, subprocess, tempfile, shutil, time
-import urllib.request, urllib.error, unicodedata
+import urllib.request, urllib.error, unicodedata, sqlite3, glob
 
 GQL = "https://www.loom.com/graphql"
 TTY = sys.stdout.isatty()
@@ -249,7 +249,74 @@ def safe(n):
     return n[:80].strip("_-") or "video"
 
 
+def firefox_profile_dirs():
+    """Candidate Firefox profile directories on macOS, Linux (incl. snap/flatpak) and Windows."""
+    home = os.path.expanduser("~")
+    roots = [
+        os.path.join(home, "Library", "Application Support", "Firefox", "Profiles"),
+        os.path.join(home, ".mozilla", "firefox"),
+        os.path.join(home, "snap", "firefox", "common", ".mozilla", "firefox"),
+        os.path.join(home, ".var", "app", "org.mozilla.firefox", ".mozilla", "firefox"),
+    ]
+    if os.environ.get("APPDATA"):
+        roots.append(os.path.join(os.environ["APPDATA"], "Mozilla", "Firefox", "Profiles"))
+    return [os.path.dirname(db) for r in roots for db in glob.glob(os.path.join(r, "*", "cookies.sqlite"))]
+
+
+# Cookies the browser would send to https://www.loom.com (where the GraphQL API lives).
+LOOM_COOKIE_HOSTS = ("loom.com", ".loom.com", "www.loom.com", ".www.loom.com")
+
+
+def firefox_loom_cookie():
+    """Build a Loom cookie header from your logged-in Firefox session. Returns (header, profile_dir).
+
+    Firefox keeps cookies.sqlite locked and holds recent writes in cookies.sqlite-wal, so copy
+    both to a temp dir and read the copy. Picks the profile with the most recently used Loom login.
+    """
+    profiles = firefox_profile_dirs()
+    if not profiles:
+        sys.exit("--get-cookies-from-browser: no Firefox profile found. Is Firefox installed?")
+    now = time.time()
+    best = None                                        # (last_accessed, header, profile)
+    for prof in profiles:
+        tmp = tempfile.mkdtemp(prefix="loom_ff_")
+        try:
+            for suffix in ("", "-wal"):
+                src = os.path.join(prof, "cookies.sqlite" + suffix)
+                if os.path.exists(src):
+                    shutil.copy2(src, os.path.join(tmp, "cookies.sqlite" + suffix))
+            con = sqlite3.connect(os.path.join(tmp, "cookies.sqlite"))
+            try:
+                q = "SELECT host, name, value, expiry, lastAccessed FROM moz_cookies WHERE host IN (%s)"
+                rows = con.execute(q % ",".join("?" * len(LOOM_COOKIE_HOSTS)), LOOM_COOKIE_HOSTS).fetchall()
+            finally:
+                con.close()
+        except sqlite3.Error:
+            continue
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        jar, last = {}, 0
+        # Less specific hosts first so www.loom.com values win on a name clash.
+        for host, name, value, expiry, accessed in sorted(rows, key=lambda r: "www" in r[0]):
+            exp = expiry / 1000 if expiry > 1e11 else expiry   # newer Firefox stores ms
+            if exp and exp < now:
+                continue
+            jar[name] = value
+            if name == "connect.sid":
+                last = max(last, accessed or 0)
+        if "connect.sid" in jar and (best is None or last > best[0]):
+            best = (last, "; ".join(f"{k}={v}" for k, v in jar.items()), prof)
+    if not best:
+        sys.exit("--get-cookies-from-browser: no Loom login found in Firefox. Log in at "
+                 "https://www.loom.com in Firefox, then run this again.")
+    return best[1], best[2]
+
+
 def get_cookie(args):
+    if args.get_cookies_from_browser:
+        cookie, prof = firefox_loom_cookie()
+        print(f"Using Loom login from Firefox profile: {os.path.basename(prof)}", flush=True)
+        return cookie
     if args.cookie:
         return args.cookie
     if args.cookie_file:
@@ -266,8 +333,11 @@ def main():
     ap.add_argument("--out", default="./loom-export", help="Output directory (default ./loom-export)")
     ap.add_argument("--what", choices=["all", "transcripts", "videos"], default="all",
                     help="What to export (default: all)")
-    ap.add_argument("--cookie", help="Loom cookie header value (or set LOOM_COOKIE env)")
-    ap.add_argument("--cookie-file", help="File containing the cookie header value")
+    ck = ap.add_mutually_exclusive_group()
+    ck.add_argument("--cookie", help="Loom cookie header value (or set LOOM_COOKIE env)")
+    ck.add_argument("--cookie-file", help="File containing the cookie header value")
+    ck.add_argument("--get-cookies-from-browser", action="store_true",
+                    help="Read your Loom login from Firefox (log in at loom.com in Firefox first)")
     ap.add_argument("--limit", type=int, help="Only process the first N videos (for testing)")
     ap.add_argument("--layout", choices=["by-type", "by-video"], default="by-type",
                     help="by-type (default): OUT/mp4, OUT/transcripts, OUT/vtt. "
@@ -301,8 +371,9 @@ def main():
     ffmpeg = shutil.which("ffmpeg")
     if do_vid:
         if not cookie:
-            sys.exit("Downloading videos needs your Loom cookie. Pass --cookie / --cookie-file "
-                     "or set LOOM_COOKIE. (Transcripts work without it: use --what transcripts.)")
+            sys.exit("Downloading videos needs your Loom cookie. Pass --get-cookies-from-browser "
+                     "(Firefox), --cookie / --cookie-file, or set LOOM_COOKIE. "
+                     "(Transcripts work without it: use --what transcripts.)")
         if not ffmpeg:
             sys.exit("ffmpeg not found on PATH. Install it (see README) or use --what transcripts.")
 

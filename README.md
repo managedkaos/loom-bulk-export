@@ -97,6 +97,7 @@ python3 loom_export.py --ids-file my-links.txt
 | `--out DIR` | Output directory (default `./loom-export`) |
 | `--limit N` | Only the first N videos (good for a test run) |
 | `--cookie-file PATH` | Read the cookie from a file instead of the env var |
+| `--get-cookies-from-browser` | Read your Loom login straight from Firefox (see [below](#easiest-read-it-from-firefox)) |
 | `--cookie VALUE` | Pass the cookie directly (it will end up in your shell history; prefer `--cookie-file`) |
 
 ---
@@ -157,6 +158,23 @@ In a terminal, the progress bar updates in place. When the output goes to a file
 ## Getting your Loom cookie (for video download only)
 
 Video download needs to prove you're logged in. You give the tool your browser's Loom **session cookie**. The single cookie that matters is `connect.sid`, but the easiest thing is to copy the whole `cookie:` header.
+
+### Easiest: read it from Firefox
+
+Log in at [loom.com](https://www.loom.com) in **Firefox**, then add `--get-cookies-from-browser`:
+
+```bash
+python3 loom_export.py --data my-loom-data.json --get-cookies-from-browser
+```
+
+- The tool reads the Loom cookies from Firefox's cookie database each time it runs. It never writes them to disk.
+- When your session expires, log in to Loom in Firefox again and re-run. There's no file to update.
+- It checks every Firefox profile and uses the one with the most recently used Loom login.
+- It works while Firefox is open, on macOS, Linux and Windows.
+
+Only Firefox is supported. Chrome, Edge and Brave encrypt their cookies, and decrypting them would need a third-party package, so for those browsers copy the cookie by hand as shown below.
+
+### By hand, from DevTools
 
 > ⚠️ **Your cookie is a live login to your Loom account.** Treat it like a password. Don't paste it into random websites or share it. This tool only sends it to `loom.com`. When you're done, **log out of Loom** to invalidate the session.
 
